@@ -5,6 +5,9 @@ type User = {
   name: string;
   username: string;
   email: string;
+  bio?: string;
+  followers?: string[];
+  following?: string[];
 };
 
 type AuthState = {

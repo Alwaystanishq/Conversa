@@ -1,6 +1,45 @@
 import User from "../Models/UserModel.js";
 import Post from "../Models/Postmodel.js";
 
+export const updateProfileController = async (req, res) => {
+  try {
+    const name = req.body.name?.trim();
+    const username = req.body.username?.trim().toLowerCase();
+    const bio = req.body.bio?.trim();
+
+    if (!name || !username) {
+      return res.status(400).json({ success: false, message: "Name and username are required" });
+    }
+    if (name.length > 60) {
+      return res.status(400).json({ success: false, message: "Name must be 60 characters or fewer" });
+    }
+    if (!/^[a-z0-9_]{3,30}$/.test(username)) {
+      return res.status(400).json({ success: false, message: "Username must be 3–30 letters, numbers, or underscores" });
+    }
+    if (bio && bio.length > 160) {
+      return res.status(400).json({ success: false, message: "Bio must be 160 characters or fewer" });
+    }
+
+    const existingUser = await User.findOne({ username, _id: { $ne: req.user._id } });
+    if (existingUser) {
+      return res.status(409).json({ success: false, message: "Username is already taken" });
+    }
+
+    req.user.name = name;
+    req.user.username = username;
+    req.user.bio = bio || "";
+    await req.user.save();
+
+    return res.status(200).json({ success: true, user: req.user });
+  } catch (error) {
+    console.error(`Profile update error: ${error.message}`);
+    if (error.code === 11000) {
+      return res.status(409).json({ success: false, message: "Username is already taken" });
+    }
+    return res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+
 export const getUserProfileController = async (req, res) => {
   try {
     const user = await User.findOne({

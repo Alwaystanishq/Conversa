@@ -18,6 +18,13 @@ export default function Profile() {
   const [isFollowing, setIsFollowing] = useState(false);
   const [followError, setFollowError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [isEditing, setIsEditing] = useState(false);
+  const [name, setName] = useState("");
+  const [editedUsername, setEditedUsername] = useState("");
+  const [bio, setBio] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const [editError, setEditError] = useState("");
+  const setUser = useAuthStore((state) => state.setUser);
 
   function updateLikes(id: string, likes: string[]) {
     setData((data) => data && ({
@@ -34,6 +41,7 @@ export default function Profile() {
       setError("");
       setFollowError("");
       setTab("posts");
+      setIsEditing(false);
     }).catch((error) => {
       if (!controller.signal.aborted) {
         setData(null);
@@ -60,6 +68,32 @@ export default function Profile() {
     }
   }
 
+  function beginEditing() {
+    if (!data) return;
+    setName(data.profile.name);
+    setEditedUsername(data.profile.username);
+    setBio(data.profile.bio || "");
+    setEditError("");
+    setIsEditing(true);
+  }
+
+  async function saveProfile(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (isSaving) return;
+    setIsSaving(true);
+    setEditError("");
+    try {
+      const response = await api.put("/users/me", { name, username: editedUsername, bio });
+      setUser(response.data.user);
+      setData((current) => current && { ...current, profile: { ...current.profile, ...response.data.user } });
+      setIsEditing(false);
+    } catch (error) {
+      setEditError(isAxiosError(error) && error.response?.data?.message || "Your profile couldn't be saved. Please try again.");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
   if (loadedUsername !== profileUsername) return <div className="feed-loading" role="status"><span className="spinner" />Loading profile…</div>;
   if (!data) return <div className="empty-state"><Icon name="user" size={32} /><h1>Profile unavailable</h1><p role="alert">{error}</p><div className="empty-actions"><button type="button" className="button button-secondary" onClick={() => { setLoadedUsername(undefined); setAttempt(attempt + 1); }}>Try again</button><Link className="text-link" to="/search">Discover people</Link></div></div>;
 
@@ -76,9 +110,15 @@ export default function Profile() {
           <div className="profile-top">
             <span className="avatar profile-avatar">{profile.name?.charAt(0).toUpperCase()}</span>
             <div className="profile-identity"><h2>{profile.name}</h2><p className="profile-handle">@{profile.username}</p></div>
-            {ownProfile ? <Link to="/create" className="button button-secondary"><Icon name="plus" size={16} />Write a post</Link> : <button onClick={toggleFollow} disabled={isFollowing} className={`button ${following ? "button-secondary" : "button-primary"}`} aria-pressed={Boolean(following)}>{isFollowing ? "Updating…" : following ? "Following" : "Follow"}{following && <Icon name="check" size={16} />}</button>}
+            {ownProfile ? <button type="button" onClick={beginEditing} className="button button-secondary">Edit profile</button> : <button onClick={toggleFollow} disabled={isFollowing} className={`button ${following ? "button-secondary" : "button-primary"}`} aria-pressed={Boolean(following)}>{isFollowing ? "Updating…" : following ? "Following" : "Follow"}{following && <Icon name="check" size={16} />}</button>}
           </div>
-          {profile.bio && <p className="profile-bio">{profile.bio}</p>}
+          {isEditing ? <form className="profile-edit-form" onSubmit={saveProfile} aria-busy={isSaving}>
+            <label>Name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={60} required /></label>
+            <label>Username<input value={editedUsername} onChange={(event) => setEditedUsername(event.target.value)} minLength={3} maxLength={30} required /></label>
+            <label>Bio<textarea value={bio} onChange={(event) => setBio(event.target.value)} maxLength={160} rows={3} /></label>
+            {editError && <p className="error-message" role="alert">{editError}</p>}
+            <div className="profile-edit-actions"><button type="button" className="button button-secondary" onClick={() => setIsEditing(false)}>Cancel</button><button type="submit" className="button button-primary" disabled={isSaving}>{isSaving ? "Saving…" : "Save profile"}</button></div>
+          </form> : profile.bio && <p className="profile-bio">{profile.bio}</p>}
           {followError && <p className="error-message" role="alert">{followError}</p>}
           <dl className="profile-stats"><div><dt>Posts</dt><dd>{posts.length}</dd></div><div><dt>Followers</dt><dd>{profile.followers?.length || 0}</dd></div><div><dt>Following</dt><dd>{profile.following?.length || 0}</dd></div></dl>
         </div>

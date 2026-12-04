@@ -7,6 +7,7 @@ import {
   RefreshControl,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -19,10 +20,16 @@ import LikeButton from "../../components/LikeButton";
 export default function Profile() {
   const currentUser = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
+  const setUser = useAuthStore((state) => state.setUser);
 
   const [profile, setProfile] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [name, setName] = useState("");
+  const [username, setUsername] = useState("");
+  const [bio, setBio] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
 
   const getProfile = useCallback(async () => {
     if (!currentUser?.username) {
@@ -85,6 +92,30 @@ export default function Profile() {
     ]);
   };
 
+  const beginEditing = () => {
+    const user = profile || currentUser;
+    if (!user) return;
+    setName(user.name || "");
+    setUsername(user.username || "");
+    setBio(user.bio || "");
+    setIsEditing(true);
+  };
+
+  const saveProfile = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+    try {
+      const response = await api.put("/users/me", { name, username, bio });
+      setUser(response.data.user);
+      setProfile((current: any) => current && { ...current, ...response.data.user });
+      setIsEditing(false);
+    } catch (error: any) {
+      Alert.alert("Couldn't save profile", error.response?.data?.message || "Please try again.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   if (isLoading) {
     return (
       <SafeAreaView style={styles.safeArea}>
@@ -131,7 +162,21 @@ export default function Profile() {
               <Text style={styles.name}>{user?.name}</Text>
               <Text style={styles.username}>@{user?.username}</Text>
 
-              {user?.bio ? <Text style={styles.bio}>{user.bio}</Text> : null}
+              {isEditing ? <View style={styles.editForm}>
+                <Text style={styles.inputLabel}>Name</Text>
+                <TextInput style={styles.input} value={name} onChangeText={setName} maxLength={60} autoCapitalize="words" />
+                <Text style={styles.inputLabel}>Username</Text>
+                <TextInput style={styles.input} value={username} onChangeText={setUsername} maxLength={30} autoCapitalize="none" autoCorrect={false} />
+                <Text style={styles.inputLabel}>Bio</Text>
+                <TextInput style={[styles.input, styles.bioInput]} value={bio} onChangeText={setBio} maxLength={160} multiline textAlignVertical="top" />
+                <View style={styles.editActions}>
+                  <Pressable style={styles.cancelButton} onPress={() => setIsEditing(false)} disabled={isSaving}><Text style={styles.cancelText}>Cancel</Text></Pressable>
+                  <Pressable style={styles.saveButton} onPress={saveProfile} disabled={isSaving}><Text style={styles.saveText}>{isSaving ? "Saving…" : "Save profile"}</Text></Pressable>
+                </View>
+              </View> : <>
+                {user?.bio ? <Text style={styles.bio}>{user.bio}</Text> : null}
+                <Pressable style={styles.editButton} onPress={beginEditing}><Text style={styles.editText}>Edit profile</Text></Pressable>
+              </>}
 
               <View style={styles.statsRow}>
                 <View style={styles.stat}>
@@ -293,6 +338,77 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     fontFamily: typography.body,
     color: colors.tonerMuted,
+  },
+
+  editButton: {
+    marginTop: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.toner,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+
+  editText: {
+    fontFamily: typography.body,
+    fontWeight: "700",
+    color: colors.toner,
+  },
+
+  editForm: {
+    width: "100%",
+    marginTop: spacing.lg,
+    gap: spacing.sm,
+  },
+
+  inputLabel: {
+    marginTop: spacing.sm,
+    fontFamily: typography.body,
+    fontWeight: "700",
+    color: colors.toner,
+  },
+
+  input: {
+    borderWidth: 1,
+    borderColor: colors.toner,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    fontFamily: typography.body,
+    color: colors.toner,
+  },
+
+  bioInput: {
+    minHeight: 84,
+  },
+
+  editActions: {
+    flexDirection: "row",
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+
+  cancelButton: {
+    borderWidth: 1,
+    borderColor: colors.toner,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+
+  cancelText: {
+    fontFamily: typography.body,
+    fontWeight: "700",
+    color: colors.toner,
+  },
+
+  saveButton: {
+    backgroundColor: colors.toner,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+
+  saveText: {
+    fontFamily: typography.body,
+    fontWeight: "700",
+    color: colors.copy,
   },
 
   statsRow: {
