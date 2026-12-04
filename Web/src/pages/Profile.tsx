@@ -34,6 +34,10 @@ export default function Profile() {
     }));
   }
 
+  function removePost(id: string) {
+    setData((data) => data && ({ ...data, posts: data.posts.filter((post) => post._id !== id), likedPosts: data.likedPosts.filter((post) => post._id !== id) }));
+  }
+
   useEffect(() => {
     const controller = new AbortController();
     api.get(`/users/${profileUsername}`, { signal: controller.signal }).then((response) => {
@@ -124,7 +128,7 @@ export default function Profile() {
         </div>
       </section>
       <div className="profile-tabs" role="group" aria-label="Profile post filter"><button onClick={() => setTab("posts")} aria-pressed={tab === "posts"}>Posts <span>{posts.length}</span></button><button onClick={() => setTab("likes")} aria-pressed={tab === "likes"}><Icon name="heart" size={16} />Liked posts <span>{likedPosts.length}</span></button></div>
-      {visiblePosts.length === 0 ? <div className="empty-state"><span className="empty-icon"><Icon name={tab === "posts" ? "chat" : "heart"} size={28} /></span><h2>{tab === "posts" ? "No posts yet" : "No liked posts"}</h2><p>{tab === "posts" ? "Posts will appear here once they’re published." : "Liked posts will appear here."}</p>{ownProfile && tab === "posts" && <Link to="/create" className="button button-primary">Write your first post</Link>}</div> : <div className="post-list">{visiblePosts.map((post) => <PostCard key={post._id} post={post} onLike={updateLikes} />)}</div>}
+      {visiblePosts.length === 0 ? <div className="empty-state"><span className="empty-icon"><Icon name={tab === "posts" ? "chat" : "heart"} size={28} /></span><h2>{tab === "posts" ? "No posts yet" : "No liked posts"}</h2><p>{tab === "posts" ? "Posts will appear here once they’re published." : "Liked posts will appear here."}</p>{ownProfile && tab === "posts" && <Link to="/create" className="button button-primary">Write your first post</Link>}</div> : <div className="post-list">{visiblePosts.map((post) => <PostCard key={post._id} post={post} onLike={updateLikes} onDelete={ownProfile ? removePost : undefined} />)}</div>}
     </>
   );
 }

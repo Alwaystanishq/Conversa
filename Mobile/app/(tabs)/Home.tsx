@@ -12,8 +12,11 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import api from "../../api/client";
 import { colors, sheetShadow, spacing, typography } from "../../constants/theme";
 import LikeButton from "../../components/LikeButton";
+import DeletePostButton from "../../components/DeletePostButton";
+import useAuthStore from "../../store/authStore";
 
 export default function Home() {
+  const user = useAuthStore((state) => state.user);
   const [posts, setPosts] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -44,6 +47,10 @@ export default function Home() {
 
   function updateLikes(id: string, likes: string[]) {
     setPosts((posts) => posts.map((post) => post._id === id ? { ...post, likes } : post));
+  }
+
+  function removePost(id: string) {
+    setPosts((posts) => posts.filter((post) => post._id !== id));
   }
 
   if (isLoading) {
@@ -80,6 +87,7 @@ export default function Home() {
 
             <View style={styles.postFooter}>
               <LikeButton postId={item._id} likes={item.likes} onChange={(likes) => updateLikes(item._id, likes)} />
+              {item.author?._id === user?._id ? <DeletePostButton postId={item._id} onDelete={removePost} /> : null}
             </View>
           </View>
         )}
@@ -190,6 +198,8 @@ const styles = StyleSheet.create({
 
   postFooter: {
     marginTop: spacing.lg,
+    flexDirection: "row",
+    alignItems: "center",
   },
 
   emptyContainer: {

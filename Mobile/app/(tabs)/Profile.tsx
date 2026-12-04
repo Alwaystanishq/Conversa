@@ -16,6 +16,7 @@ import api from "../../api/client";
 import { colors, radius, sheetShadow, spacing, typography } from "../../constants/theme";
 import useAuthStore from "../../store/authStore";
 import LikeButton from "../../components/LikeButton";
+import DeletePostButton from "../../components/DeletePostButton";
 
 export default function Profile() {
   const currentUser = useAuthStore((state) => state.user);
@@ -73,6 +74,10 @@ export default function Profile() {
       }
       return { ...profile, posts, likedPosts };
     });
+  }
+
+  function removePost(id: string) {
+    setProfile((profile: any) => profile && ({ ...profile, posts: profile.posts.filter((post: any) => post._id !== id), likedPosts: profile.likedPosts.filter((post: any) => post._id !== id) }));
   }
 
   const handleLogout = () => {
@@ -140,6 +145,7 @@ export default function Profile() {
             <Text style={styles.postContent}>{item.content}</Text>
 
             <LikeButton postId={item._id} likes={item.likes} onChange={(likes) => updateLikes(item._id, likes)} />
+            <DeletePostButton postId={item._id} onDelete={removePost} />
           </View>
         )}
         ListHeaderComponent={
@@ -222,6 +228,7 @@ export default function Profile() {
                     @{post.author?.username || "user"}
                   </Text>
                   <LikeButton postId={post._id} likes={post.likes} onChange={(likes) => updateLikes(post._id, likes)} />
+                  {post.author?._id === currentUser?._id ? <DeletePostButton postId={post._id} onDelete={removePost} /> : null}
                 </View>
               ))}
             </View>
