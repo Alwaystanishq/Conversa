@@ -1,4 +1,4 @@
-import Post from "../Models/Postmodel.js";
+import Post, { getPostsPage } from "../Models/Postmodel.js";
 
 export const createPostController = async (req, res) => {
   try {
@@ -31,15 +31,12 @@ export const getFeedController = async (req, res) => {
   try {
     const userIds = [req.user._id, ...req.user.following];
 
-    const posts = await Post.find({
-      author: { $in: userIds },
-    })
-      .populate("author", "name username bio")
-      .sort({ createdAt: -1 });
+    const page = await getPostsPage({ author: { $in: userIds } }, req.query.cursor);
+    if (!page) return res.status(400).json({ success: false, message: "Invalid cursor" });
 
     return res.status(200).json({
       success: true,
-      posts,
+      ...page,
     });
   } catch (error) {
     console.error(`Server error in getFeedController: ${error.message}`);

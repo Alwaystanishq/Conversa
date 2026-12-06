@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -31,8 +31,13 @@ export default function Profile() {
   const [username, setUsername] = useState("");
   const [bio, setBio] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState("");
+  const requestVersion = useRef(0);
 
   const getProfile = useCallback(async () => {
+    const version = ++requestVersion.current;
+    setIsLoadingMore(false);
     if (!currentUser?.username) {
       setIsLoading(false);
       return;
@@ -40,26 +45,54 @@ export default function Profile() {
 
     try {
       const response = await api.get(`/users/${currentUser.username}`);
-      setProfile({ ...response.data.user, posts: response.data.userPosts, likedPosts: response.data.likedPosts });
+      if (version === requestVersion.current) {
+        setProfile({ ...response.data.user, posts: response.data.userPosts, likedPosts: response.data.likedPosts, postCount: response.data.postCount, nextPostsCursor: response.data.nextPostsCursor, nextLikesCursor: response.data.nextLikesCursor });
+        setLoadMoreError("");
+      }
     } catch (error: any) {
       console.log(
         "Profile error:",
         error.response?.data?.message || error.message,
       );
     } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
+      if (version === requestVersion.current) {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
     }
   }, [currentUser?.username]);
 
   useFocusEffect(useCallback(() => {
     getProfile();
+    return () => { requestVersion.current++; };
   }, [getProfile]));
 
   const handleRefresh = useCallback(() => {
     setIsRefreshing(true);
     getProfile();
   }, [getProfile]);
+
+  const loadMore = async (section: "posts" | "likes") => {
+    const cursor = section === "posts" ? profile?.nextPostsCursor : profile?.nextLikesCursor;
+    if (!cursor || isLoadingMore || !currentUser?.username) return;
+    setIsLoadingMore(true);
+    setLoadMoreError("");
+    const version = requestVersion.current;
+    try {
+      const response = await api.get(`/users/${currentUser.username}`, { params: { section, cursor } });
+      if (version === requestVersion.current) setProfile((current: any) => current && ({
+        ...current,
+        posts: section === "posts" ? [...current.posts, ...response.data.userPosts] : current.posts,
+        likedPosts: section === "likes" ? [...current.likedPosts, ...response.data.likedPosts] : current.likedPosts,
+        nextPostsCursor: section === "posts" ? response.data.nextPostsCursor : current.nextPostsCursor,
+        nextLikesCursor: section === "likes" ? response.data.nextLikesCursor : current.nextLikesCursor,
+      }));
+    } catch {
+      if (version === requestVersion.current) setLoadMoreError("More posts couldn't load. Please try again.");
+    } finally {
+      if (version === requestVersion.current) setIsLoadingMore(false);
+    }
+  };
 
   function updateLikes(id: string, likes: string[]) {
     setProfile((profile: any) => {
@@ -77,7 +110,12 @@ export default function Profile() {
   }
 
   function removePost(id: string) {
-    setProfile((profile: any) => profile && ({ ...profile, posts: profile.posts.filter((post: any) => post._id !== id), likedPosts: profile.likedPosts.filter((post: any) => post._id !== id) }));
+    setProfile((profile: any) => profile && ({
+      ...profile,
+      posts: profile.posts.filter((post: any) => post._id !== id),
+      likedPosts: profile.likedPosts.filter((post: any) => post._id !== id),
+      postCount: profile.postCount - Number([...profile.posts, ...profile.likedPosts].some((post: any) => post._id === id && post.author?._id === profile._id)),
+    }));
   }
 
   const handleLogout = () => {
@@ -200,7 +238,7 @@ export default function Profile() {
                 </View>
 
                 <View style={styles.stat}>
-                  <Text style={styles.statNumber}>{posts.length}</Text>
+                  <Text style={styles.statNumber}>{profile?.postCount || 0}</Text>
                   <Text style={styles.statLabel}>Posts</Text>
                 </View>
               </View>
@@ -216,7 +254,9 @@ export default function Profile() {
           </View>
         }
         ListFooterComponent={
-          likedPosts.length > 0 ? (
+          <View>
+            {profile?.nextPostsCursor ? <Pressable style={styles.editButton} onPress={() => loadMore("posts")} disabled={isLoadingMore} accessibilityRole="button"><Text style={styles.emptyText}>{isLoadingMore ? "Loading…" : "Load more posts"}</Text></Pressable> : null}
+            {likedPosts.length > 0 ? (
             <View style={styles.likedSection}>
               <Text style={styles.sectionTitle}>Liked posts</Text>
 
@@ -232,7 +272,10 @@ export default function Profile() {
                 </View>
               ))}
             </View>
-          ) : null
+            ) : null}
+            {profile?.nextLikesCursor ? <Pressable style={styles.editButton} onPress={() => loadMore("likes")} disabled={isLoadingMore} accessibilityRole="button"><Text style={styles.emptyText}>{isLoadingMore ? "Loading…" : "Load more liked posts"}</Text></Pressable> : null}
+            {loadMoreError ? <Text style={styles.emptyText}>{loadMoreError}</Text> : null}
+          </View>
         }
         contentContainerStyle={styles.listContent}
         refreshControl={

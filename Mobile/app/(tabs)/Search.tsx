@@ -26,40 +26,31 @@ export default function Search() {
   );
 
   useEffect(() => {
-    const timeout = setTimeout(() => {
-      searchUsers();
-    }, 400);
-
-    return () => clearTimeout(timeout);
-  }, [query]);
-
-  const searchUsers = async () => {
     const trimmedQuery = query.trim();
-
     if (!trimmedQuery) {
       setUsers([]);
+      setIsLoading(false);
       return;
     }
+    const controller = new AbortController();
+    setUsers([]);
+    setIsLoading(true);
+    const timeout = setTimeout(async () => {
+      try {
+        const response = await api.get("/users/search", {
+          params: { query: trimmedQuery },
+          signal: controller.signal,
+        });
+        if (!controller.signal.aborted) setUsers(response.data.users || []);
+      } catch (error: any) {
+        if (!controller.signal.aborted) console.log("Search error:", error.response?.data?.message || error.message);
+      } finally {
+        if (!controller.signal.aborted) setIsLoading(false);
+      }
+    }, 400);
 
-    try {
-      setIsLoading(true);
-
-      const response = await api.get("/users/search", {
-        params: {
-          query: trimmedQuery,
-        },
-      });
-
-      setUsers(response.data.users || []);
-    } catch (error: any) {
-      console.log(
-        "Search error:",
-        error.response?.data?.message || error.message,
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    return () => { clearTimeout(timeout); controller.abort(); };
+  }, [query]);
 
   const handleFollow = async (userId: string) => {
     try {

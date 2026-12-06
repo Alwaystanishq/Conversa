@@ -11,7 +11,7 @@ export default function Profile() {
   const { username } = useParams();
   const currentUser = useAuthStore((state) => state.user);
   const profileUsername = username || currentUser?.username;
-  const [data, setData] = useState<{ profile: Person; posts: Post[]; likedPosts: Post[] } | null>(null);
+  const [data, setData] = useState<{ profile: Person; posts: Post[]; likedPosts: Post[]; postCount: number; likedPostCount: number; nextPostsCursor: string | null; nextLikesCursor: string | null } | null>(null);
   const [loadedUsername, setLoadedUsername] = useState<string>();
   const [error, setError] = useState("");
   const [tab, setTab] = useState("posts");
@@ -24,6 +24,8 @@ export default function Profile() {
   const [bio, setBio] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [editError, setEditError] = useState("");
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState("");
   const setUser = useAuthStore((state) => state.setUser);
 
   function updateLikes(id: string, likes: string[]) {
@@ -35,15 +37,22 @@ export default function Profile() {
   }
 
   function removePost(id: string) {
-    setData((data) => data && ({ ...data, posts: data.posts.filter((post) => post._id !== id), likedPosts: data.likedPosts.filter((post) => post._id !== id) }));
+    setData((data) => data && ({
+      ...data,
+      posts: data.posts.filter((post) => post._id !== id),
+      likedPosts: data.likedPosts.filter((post) => post._id !== id),
+      postCount: data.postCount - Number([...data.posts, ...data.likedPosts].some((post) => post._id === id && post.author?._id === data.profile._id)),
+      likedPostCount: data.likedPostCount - Number(data.likedPosts.some((post) => post._id === id)),
+    }));
   }
 
   useEffect(() => {
     const controller = new AbortController();
     api.get(`/users/${profileUsername}`, { signal: controller.signal }).then((response) => {
-      setData({ profile: response.data.user, posts: response.data.userPosts || [], likedPosts: response.data.likedPosts || [] });
+      setData({ profile: response.data.user, posts: response.data.userPosts || [], likedPosts: response.data.likedPosts || [], postCount: response.data.postCount, likedPostCount: response.data.likedPostCount, nextPostsCursor: response.data.nextPostsCursor, nextLikesCursor: response.data.nextLikesCursor });
       setError("");
       setFollowError("");
+      setLoadMoreError("");
       setTab("posts");
       setIsEditing(false);
     }).catch((error) => {
@@ -57,6 +66,29 @@ export default function Profile() {
     return () => controller.abort();
   }, [profileUsername, attempt]);
 
+  async function loadMore() {
+    if (!data || isLoadingMore) return;
+    const section = tab === "posts" ? "posts" : "likes";
+    const cursor = section === "posts" ? data.nextPostsCursor : data.nextLikesCursor;
+    if (!cursor) return;
+    setIsLoadingMore(true);
+    setLoadMoreError("");
+    try {
+      const response = await api.get(`/users/${profileUsername}`, { params: { section, cursor } });
+      setData((current) => current && current.profile.username === profileUsername ? {
+        ...current,
+        posts: section === "posts" ? [...current.posts, ...response.data.userPosts] : current.posts,
+        likedPosts: section === "likes" ? [...current.likedPosts, ...response.data.likedPosts] : current.likedPosts,
+        nextPostsCursor: section === "posts" ? response.data.nextPostsCursor : current.nextPostsCursor,
+        nextLikesCursor: section === "likes" ? response.data.nextLikesCursor : current.nextLikesCursor,
+      } : current);
+    } catch {
+      setLoadMoreError("More posts couldn't load. Please try again.");
+    } finally {
+      setIsLoadingMore(false);
+    }
+  }
+
   async function toggleFollow() {
     if (!data || !currentUser || isFollowing) return;
     const following = data.profile.followers?.includes(currentUser._id);
@@ -64,7 +96,7 @@ export default function Profile() {
     setFollowError("");
     try {
       await api.put(`/users/${data.profile._id}/${following ? "unfollow" : "follow"}`);
-      setData({ ...data, profile: { ...data.profile, followers: following ? data.profile.followers?.filter((id) => id !== currentUser._id) : [...(data.profile.followers || []), currentUser._id] } });
+      setData((current) => current && ({ ...current, profile: { ...current.profile, followers: following ? current.profile.followers?.filter((id) => id !== currentUser._id) : [...(current.profile.followers || []), currentUser._id] } }));
     } catch {
       setFollowError("Couldn't update your follow. Please try again.");
     } finally {
@@ -101,10 +133,11 @@ export default function Profile() {
   if (loadedUsername !== profileUsername) return <div className="feed-loading" role="status"><span className="spinner" />Loading profile…</div>;
   if (!data) return <div className="empty-state"><Icon name="user" size={32} /><h1>Profile unavailable</h1><p role="alert">{error}</p><div className="empty-actions"><button type="button" className="button button-secondary" onClick={() => { setLoadedUsername(undefined); setAttempt(attempt + 1); }}>Try again</button><Link className="text-link" to="/search">Discover people</Link></div></div>;
 
-  const { profile, posts, likedPosts } = data;
+  const { profile, posts, likedPosts, postCount, likedPostCount } = data;
   const ownProfile = currentUser?._id === profile._id;
   const following = profile.followers?.includes(currentUser?._id || "");
   const visiblePosts = tab === "posts" ? posts : likedPosts;
+  const nextCursor = tab === "posts" ? data.nextPostsCursor : data.nextLikesCursor;
 
   return (
     <>
@@ -124,11 +157,13 @@ export default function Profile() {
             <div className="profile-edit-actions"><button type="button" className="button button-secondary" onClick={() => setIsEditing(false)}>Cancel</button><button type="submit" className="button button-primary" disabled={isSaving}>{isSaving ? "Saving…" : "Save profile"}</button></div>
           </form> : profile.bio && <p className="profile-bio">{profile.bio}</p>}
           {followError && <p className="error-message" role="alert">{followError}</p>}
-          <dl className="profile-stats"><div><dt>Posts</dt><dd>{posts.length}</dd></div><div><dt>Followers</dt><dd>{profile.followers?.length || 0}</dd></div><div><dt>Following</dt><dd>{profile.following?.length || 0}</dd></div></dl>
+          <dl className="profile-stats"><div><dt>Posts</dt><dd>{postCount}</dd></div><div><dt>Followers</dt><dd>{profile.followers?.length || 0}</dd></div><div><dt>Following</dt><dd>{profile.following?.length || 0}</dd></div></dl>
         </div>
       </section>
-      <div className="profile-tabs" role="group" aria-label="Profile post filter"><button onClick={() => setTab("posts")} aria-pressed={tab === "posts"}>Posts <span>{posts.length}</span></button><button onClick={() => setTab("likes")} aria-pressed={tab === "likes"}><Icon name="heart" size={16} />Liked posts <span>{likedPosts.length}</span></button></div>
+      <div className="profile-tabs" role="group" aria-label="Profile post filter"><button onClick={() => setTab("posts")} aria-pressed={tab === "posts"}>Posts <span>{postCount}</span></button><button onClick={() => setTab("likes")} aria-pressed={tab === "likes"}><Icon name="heart" size={16} />Liked posts <span>{likedPostCount}</span></button></div>
       {visiblePosts.length === 0 ? <div className="empty-state"><span className="empty-icon"><Icon name={tab === "posts" ? "chat" : "heart"} size={28} /></span><h2>{tab === "posts" ? "No posts yet" : "No liked posts"}</h2><p>{tab === "posts" ? "Posts will appear here once they’re published." : "Liked posts will appear here."}</p>{ownProfile && tab === "posts" && <Link to="/create" className="button button-primary">Write your first post</Link>}</div> : <div className="post-list">{visiblePosts.map((post) => <PostCard key={post._id} post={post} onLike={updateLikes} onDelete={ownProfile ? removePost : undefined} />)}</div>}
+      {loadMoreError && <p className="error-message" role="alert">{loadMoreError}</p>}
+      {nextCursor && <div className="feed-end"><button type="button" className="button button-secondary" onClick={loadMore} disabled={isLoadingMore}>{isLoadingMore ? "Loading…" : "Load more posts"}</button></div>}
     </>
   );
 }

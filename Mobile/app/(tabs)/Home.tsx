@@ -1,9 +1,10 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
+  Pressable,
   StyleSheet,
   Text,
   View,
@@ -20,30 +21,61 @@ export default function Home() {
   const [posts, setPosts] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState("");
+  const requestVersion = useRef(0);
 
   const getFeed = useCallback(async () => {
+    const version = ++requestVersion.current;
+    setIsLoadingMore(false);
     try {
       const response = await api.get("/posts/feed");
-      setPosts(response.data.posts);
+      if (version === requestVersion.current) {
+        setPosts(response.data.posts);
+        setNextCursor(response.data.nextCursor);
+        setLoadMoreError("");
+      }
     } catch (error: any) {
       console.log(
         "Feed error:",
         error.response?.data?.message || error.message,
       );
     } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
+      if (version === requestVersion.current) {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
     }
   }, []);
 
   useFocusEffect(useCallback(() => {
     getFeed();
+    return () => { requestVersion.current++; };
   }, [getFeed]));
 
   const handleRefresh = useCallback(() => {
     setIsRefreshing(true);
     getFeed();
   }, [getFeed]);
+
+  const loadMore = async () => {
+    if (!nextCursor || isLoadingMore) return;
+    setIsLoadingMore(true);
+    setLoadMoreError("");
+    const version = requestVersion.current;
+    try {
+      const response = await api.get("/posts/feed", { params: { cursor: nextCursor } });
+      if (version === requestVersion.current) {
+        setPosts((posts) => [...posts, ...response.data.posts]);
+        setNextCursor(response.data.nextCursor);
+      }
+    } catch {
+      if (version === requestVersion.current) setLoadMoreError("More posts couldn't load.");
+    } finally {
+      if (version === requestVersion.current) setIsLoadingMore(false);
+    }
+  };
 
   function updateLikes(id: string, likes: string[]) {
     setPosts((posts) => posts.map((post) => post._id === id ? { ...post, likes } : post));
@@ -100,6 +132,14 @@ export default function Home() {
             </Text>
           </View>
         }
+        ListFooterComponent={nextCursor ? (
+          <View style={{ alignItems: "center", padding: spacing.lg }}>
+            {loadMoreError ? <Text>{loadMoreError}</Text> : null}
+            <Pressable onPress={loadMore} disabled={isLoadingMore} accessibilityRole="button">
+              <Text style={styles.emptyText}>{isLoadingMore ? "Loading…" : "Load more posts"}</Text>
+            </Pressable>
+          </View>
+        ) : null}
         contentContainerStyle={styles.listContent}
         refreshControl={
           <RefreshControl

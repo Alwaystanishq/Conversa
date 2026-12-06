@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import User from "../Models/UserModel.js";
-import Post from "../Models/Postmodel.js";
+import Post, { getPostsPage } from "../Models/Postmodel.js";
 
 export const updateProfileController = async (req, res) => {
   try {
@@ -52,21 +52,29 @@ export const getUserProfileController = async (req, res) => {
         message: "User not found",
       });
     }
-    const userPosts = await Post.find({
-      author: user._id,
-    })
-      .populate("author", "name username bio")
-      .sort({ createdAt: -1 });
-    const likedPosts = await Post.find({
-      likes: user._id,
-    })
-      .populate("author", "name username bio")
-      .sort({ createdAt: -1 });
+    const section = req.query.section;
+    if (section !== undefined && section !== "posts" && section !== "likes") {
+      return res.status(400).json({ success: false, message: "Invalid section" });
+    }
+    if ((section && req.query.cursor === undefined) || (!section && req.query.cursor !== undefined)) {
+      return res.status(400).json({ success: false, message: "Invalid cursor" });
+    }
+    const userPosts = section === "likes" ? null : await getPostsPage({ author: user._id }, req.query.cursor);
+    const likedPosts = section === "posts" ? null : await getPostsPage({ likes: user._id }, req.query.cursor);
+    if ((section !== "likes" && !userPosts) || (section !== "posts" && !likedPosts)) {
+      return res.status(400).json({ success: false, message: "Invalid cursor" });
+    }
+    const postCount = section ? undefined : await Post.countDocuments({ author: user._id });
+    const likedPostCount = section ? undefined : await Post.countDocuments({ likes: user._id });
     return res.status(200).json({
       success: true,
       user,
-      userPosts,
-      likedPosts,
+      userPosts: userPosts?.posts,
+      likedPosts: likedPosts?.posts,
+      nextPostsCursor: userPosts?.nextCursor,
+      nextLikesCursor: likedPosts?.nextCursor,
+      postCount,
+      likedPostCount,
     });
   } catch (error) {
     console.error(`Profile error: ${error.message}`);
