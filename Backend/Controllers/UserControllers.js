@@ -154,6 +154,9 @@ export const unfollowUserController = async (req, res) => {
 
 export const searchUsersController = async (req, res) => {
   try {
+    if (req.query.query != null && typeof req.query.query !== "string") {
+      return res.status(400).json({ success: false, message: "Invalid search query" });
+    }
     const query = req.query.query?.trim();
     if (!query) {
       return res.status(200).json({
@@ -161,17 +164,21 @@ export const searchUsersController = async (req, res) => {
         users: [],
       });
     }
+    if (query.length > 100) {
+      return res.status(400).json({ success: false, message: "Search query is too long" });
+    }
+    const literalQuery = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const users = await User.find({
       $or: [
         {
           name: {
-            $regex: query,
+            $regex: literalQuery,
             $options: "i",
           },
         },
         {
           username: {
-            $regex: query,
+            $regex: literalQuery,
             $options: "i",
           },
         },

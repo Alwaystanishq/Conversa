@@ -148,6 +148,7 @@ export default function Search() {
             style={styles.searchInput}
             placeholder="Search name or username"
             placeholderTextColor={colors.textMuted}
+            maxLength={100}
             value={query}
             onChangeText={setQuery}
             autoCapitalize="none"
