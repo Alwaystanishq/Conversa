@@ -44,7 +44,7 @@ export const getUserProfileController = async (req, res) => {
   try {
     const user = await User.findOne({
       username: req.params.username.toLowerCase(),
-    }).select("-password");
+    }).select("name username bio followers following");
     if (!user) {
       return res.status(404).json({
         success: false,
