@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import User from "../Models/UserModel.js";
 import Post from "../Models/Postmodel.js";
 
@@ -76,35 +77,47 @@ export const getUserProfileController = async (req, res) => {
   }
 };
 
-export const followUserController = async (req, res) => {
+const changeFollowController = async (req, res, follow) => {
   try {
     const currentUserId = req.user._id;
     const targetUserId = req.params.userId;
+    const operation = follow ? "$addToSet" : "$pull";
+    const action = follow ? "follow" : "unfollow";
     if (currentUserId.toString() === targetUserId) {
       return res.status(400).json({
         success: false,
-        message: "You cannot follow yourself",
+        message: `You cannot ${action} yourself`,
       });
     }
-    const targetUser = await User.findById(targetUserId);
-    if (!targetUser) {
+
+    const targetFound = await mongoose.connection.transaction(async (session) => {
+      const targetUser = await User.findByIdAndUpdate(
+        targetUserId,
+        { [operation]: { followers: currentUserId } },
+        { session },
+      );
+      if (!targetUser) return false;
+
+      const currentUser = await User.findByIdAndUpdate(
+        currentUserId,
+        { [operation]: { following: targetUserId } },
+        { session },
+      );
+      if (!currentUser) throw new Error("Authenticated user no longer exists");
+      return true;
+    });
+    if (!targetFound) {
       return res.status(404).json({
         success: false,
         message: "User not found",
       });
     }
-    await User.findByIdAndUpdate(targetUserId, {
-      $addToSet: { followers: currentUserId },
-    });
-    await User.findByIdAndUpdate(currentUserId, {
-      $addToSet: { following: targetUserId },
-    });
     return res.status(200).json({
       success: true,
-      message: "User followed successfully",
+      message: `User ${follow ? "followed" : "unfollowed"} successfully`,
     });
   } catch (error) {
-    console.error(`Follow error: ${error.message}`);
+    console.error(`${follow ? "Follow" : "Unfollow"} error: ${error.message}`);
     return res.status(500).json({
       success: false,
       message: "Internal server error",
@@ -112,45 +125,8 @@ export const followUserController = async (req, res) => {
   }
 };
 
-export const unfollowUserController = async (req, res) => {
-  try {
-    const currentUserId = req.user._id;
-    const targetUserId = req.params.userId;
-    if (currentUserId.toString() === targetUserId) {
-      return res.status(400).json({
-        success: false,
-        message: "You cannot unfollow yourself",
-      });
-    }
-    const targetUser = await User.findById(targetUserId);
-    if (!targetUser) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found",
-      });
-    }
-    await User.findByIdAndUpdate(targetUserId, {
-      $pull: {
-        followers: currentUserId,
-      },
-    });
-    await User.findByIdAndUpdate(currentUserId, {
-      $pull: {
-        following: targetUserId,
-      },
-    });
-    return res.status(200).json({
-      success: true,
-      message: "User unfollowed successfully",
-    });
-  } catch (error) {
-    console.error(`Unfollow error: ${error.message}`);
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error",
-    });
-  }
-};
+export const followUserController = (req, res) => changeFollowController(req, res, true);
+export const unfollowUserController = (req, res) => changeFollowController(req, res, false);
 
 export const searchUsersController = async (req, res) => {
   try {
